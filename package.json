@@ -41,7 +41,7 @@
     "preview": "vite preview",
     "lint": "oxlint --type-aware src stories",
     "finalize-package": "npm shrinkwrap",
-    "validate": "pptb-validate",
+    "validate": "node node_modules/@pptb/validate/dist/cli.js",
     "release": "semantic-release",
     "storybook:scripts": "storybook",
     "storybook": "storybook dev -p 6006",
