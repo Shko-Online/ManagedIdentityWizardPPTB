@@ -79,6 +79,9 @@ const useStyles = makeStyles({
     padding: `${tokens.spacingVerticalM} ${tokens.spacingHorizontalM}`,
     borderTop: `1px solid ${tokens.colorNeutralStroke2}`,
   },
+  footerStart: {
+    marginRight: "auto",
+  },
 });
 
 export default useStyles;

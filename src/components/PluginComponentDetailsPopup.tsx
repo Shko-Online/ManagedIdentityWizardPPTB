@@ -63,6 +63,7 @@ export function PluginComponentDetailsPopup({
   onViewCertificate,
   onViewManagedIdentity,
   onManageAssociation,
+  experimentalAvailable = false,
   onOpenSettings,
   onClose,
 }: PluginComponentDetailsPopupProps) {
@@ -300,7 +301,7 @@ export function PluginComponentDetailsPopup({
                     Identity
                   </Button>
                 )}
-                {!component.managedIdentity && inspection?.signatureStatus === "signed" && component.isCustomizable && onManageAssociation && (
+                {!component.managedIdentity && inspection?.signatureStatus === "signed" && (component.isCustomizable || experimentalAvailable) && onManageAssociation && (
                   <Button
                     className={styles.compactActionButton}
                     size="small"

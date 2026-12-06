@@ -42,8 +42,12 @@ This keeps the stories focused on the application behavior while keeping the hos
 | `ManagedIdentityList` | Managed identity inventory, sorting, and filtering |
 | `CreatedManagedIdentity` | New identity creation flow |
 | `AssociatedComponentTabs` | Identity details and associated package tab |
-| `LockedManagedIdentity` | Read-only form when a managed identity is not customizable |
+| `LockedManagedIdentity` | A managed identity that is not customizable: Edit is disabled and the details are read-only |
 | `PluginPackageSolutionLayers` | Solution layers details for package records |
+| `AssociatedManagedIdentity` | Inspecting a signed, customizable package and assigning it a managed identity from the picker |
+| `ExperimentalManagedIdentityUpdate` | Turns on the experimental feature, edits a locked managed identity, and imports it as a managed solution |
+| `ExperimentalNewVersion` | An experimental solution that already holds the identity, so a new patch version is offered |
+| `Experimental/Managed solution deployment/*` | The review dialog on its own: new solution, new version, conflict, Microsoft publisher, metadata only, and import failure |
 
 Each story drives the UI through a `play` function so the app state is reached by interaction rather than by static markup.
 
@@ -89,6 +93,20 @@ The toolbox mock covers the browser actions the app relies on:
 - clipboard copy actions are mocked in-process
 - local file pickers are mocked to return a fake file object
 - save/export dialogs resolve to an output path rather than a real native file chooser
+
+### Experimental managed solution deployment
+
+`createDataverseAPIMock(options)` takes `DataverseMockOptions`, passed from a story's `dataverseMock` parameter or the `dataverseOptions` prop of `MockProviders`:
+
+| Option | Effect |
+| --- | --- |
+| `experimentalSolutions` | Experimental solutions that already exist, with their version, publisher, and component ids |
+| `importError` | Every import job fails with this error text |
+| `hostPublisher` | `'microsoft'` makes the managed components belong to a Microsoft publisher |
+
+Managed mock components belong to the managed solution `shko_PluginsCore` (publisher `ShkoOnline`). `deploySolution` really reads the imported zip with zip.js and applies the managed identities and plugin package links to the mock data. It also records the solution, so a second import in the same story takes the new-version path. `getImportJobStatus` reports progress once before it completes.
+
+The experimental queries are parameterized, so the mock answers them with patterns in its default `queryData` handler. The static ones use the query constants exported from `src/services/experimentalSolutionService.ts`. The generated matrix identities have stable ids, for example `MANAGED_IDENTITY_ID`, so stories can seed solutions that contain them. `MockProviders` also takes a `settings` prop (story parameter `settings`), which seeds `toolboxAPI.settings`, for example to start with the experimental feature on.
 
 ## Fixture capture workflow
 

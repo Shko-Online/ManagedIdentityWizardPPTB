@@ -18,6 +18,8 @@ import { ToolboxAPIMock } from '@shko.online/pptb-mock';
 
 type ToolboxMockOptions = {
   localFileName?: string;
+  /** Initial tool settings, such as the experimental feature switch. */
+  settings?: Record<string, unknown>;
 };
 
 function selectLocalFile(): Promise<File | null> {
@@ -65,6 +67,13 @@ export function createToolboxAPIMock(
   api.events.on.callsFake(() => undefined);
   api.events.off.callsFake(() => undefined);
   api.utils.getCurrentTheme.resolves('light');
+
+  const settings: Record<string, unknown> = { ...mockOptions.settings };
+  api.settings.get.callsFake(async (key) => settings[key]);
+  api.settings.getAll.callsFake(async () => ({ ...settings }));
+  api.settings.set.callsFake(async (key, value) => {
+    settings[key] = value;
+  });
   api.utils.copyToClipboard.callsFake(async (text) => {
     await navigator.clipboard?.writeText(text).catch(() => undefined);
   });

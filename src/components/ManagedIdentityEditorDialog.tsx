@@ -34,6 +34,7 @@ import {
   managedIdentityVersionOptions,
   subjectScopeOptions,
 } from "../services/pluginPackageInspector";
+import { ExperimentalDeploySwitch } from "./ExperimentalDeploySwitch";
 import MenuRootContext from "../context/MenuRootContext";
 import { SolutionLayers } from "./SolutionLayers";
 import { type ManagedIdentityInput, UNNAMED_MANAGED_IDENTITY } from "../services/pluginPackageService";
@@ -48,6 +49,9 @@ export function ManagedIdentityEditorDialog({
   environmentId,
   isSaving,
   saveError,
+  experimentalAvailable = false,
+  experimentalDefault = false,
+  experimentalUnavailableReason,
   onCreate,
   onUpdate,
   onClose,
@@ -63,7 +67,12 @@ export function ManagedIdentityEditorDialog({
   const [subjectScope, setSubjectScope] = useState(managedIdentity?.subjectScope ?? 1);
   const [version, setVersion] = useState(managedIdentity?.version ?? 2);
   const [isPristine, setIsPristine] = useState(true);
-  const isReadOnly = managedIdentity?.isCustomizable === false;
+  const isLocked = managedIdentity?.isCustomizable === false;
+  const [isExperimental, setIsExperimental] = useState(
+    experimentalAvailable && (isLocked || experimentalDefault),
+  );
+  // A managed solution from the owning publisher may still change a locked component.
+  const isReadOnly = isLocked && !isExperimental;
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -187,7 +196,13 @@ export function ManagedIdentityEditorDialog({
             <MessageBar intent="warning">
               <MessageBarBody>
                 This managed identity does not allow customizations, so it cannot be edited here.
+                {experimentalAvailable && " Turn on the experimental managed solution deployment to change it through its owning publisher."}
               </MessageBarBody>
+            </MessageBar>
+          )}
+          {!experimentalAvailable && experimentalUnavailableReason && (
+            <MessageBar intent="info">
+              <MessageBarBody>{experimentalUnavailableReason}</MessageBarBody>
             </MessageBar>
           )}
           {!isPristine && validationMessage && (
@@ -273,6 +288,15 @@ export function ManagedIdentityEditorDialog({
           )}
         </div>
         <div className={styles.footer}>
+          {experimentalAvailable && (
+            <div className={styles.footerStart}>
+              <ExperimentalDeploySwitch
+                checked={isExperimental}
+                disabled={isSaving}
+                onChange={setIsExperimental}
+              />
+            </div>
+          )}
           <Button appearance="secondary" onClick={onClose} disabled={isSaving}>Cancel</Button>
           <Button
             appearance="primary"
@@ -283,10 +307,14 @@ export function ManagedIdentityEditorDialog({
               (managedIdentity !== undefined && !hasChanges)
             }
             onClick={() =>
-              managedIdentity ? onUpdate(changedFields) : onCreate(currentInput)
+              managedIdentity
+                ? onUpdate(changedFields, { experimental: isExperimental })
+                : onCreate(currentInput, { experimental: isExperimental })
             }
           >
-            {managedIdentity ? "Save changes" : "Create managed identity"}
+            {isExperimental
+              ? "Review managed solution"
+              : managedIdentity ? "Save changes" : "Create managed identity"}
           </Button>
         </div>
       </section>

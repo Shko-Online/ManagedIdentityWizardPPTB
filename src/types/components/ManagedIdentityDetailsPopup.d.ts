@@ -20,6 +20,7 @@ import type {
   PluginAssemblyRecord,
   PluginPackageRecord,
 } from "../../services/pluginPackageService";
+import type { SaveOptions } from "./ExperimentalSolutionDialog";
 
 export interface ManagedIdentityDetailsPopupProps {
   managedIdentity: ManagedIdentityRecord;
@@ -31,8 +32,10 @@ export interface ManagedIdentityDetailsPopupProps {
   environmentId: string;
   /** Failure from the last copy attempt, shown inside the popup. */
   copyError: string | null;
+  /** Shows the experimental managed solution deployment switch; only for managed identities. */
+  experimentalAvailable?: boolean;
   onCopy: (label: string, value: string) => void;
-  onUpdate?: (changes: Partial<ManagedIdentityInput>) => void;
+  onUpdate?: (changes: Partial<ManagedIdentityInput>, options: SaveOptions) => void;
   onManageAssociation?: (component: PluginPackageRecord | PluginAssemblyRecord) => void;
   onClose: () => void;
 }

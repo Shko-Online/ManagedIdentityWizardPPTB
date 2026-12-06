@@ -121,6 +121,19 @@ The wizard applies the business rules consistently:
 - Managed identities can be associated or dissociated only when the target is signed and customizable
 - Invalid combinations are filtered out in the Storybook mock data and the UI rules reflect the real Dataverse constraints
 
+### Experimental: managed solution deployment
+
+Environments that block unmanaged customizations reject direct updates of plugin packages, plugin assemblies, and managed identities. Turn on **Experimental: managed solution deployment** in the inspector actions menu to apply these changes by importing a small managed solution instead:
+
+- Only managed components are supported. The change becomes a new managed layer on top of the solution that owns the component.
+- The solution is named after the owning managed solution with an `Experimental` suffix, for example `TestNodeExperimental`, and contains only the changed components.
+- It uses the owning solution's publisher by default. You can select another publisher or define a new one, which the import creates. Microsoft publishers cannot be used, because Dataverse only imports their solutions when Microsoft signed them.
+- If the experimental solution already exists with exactly the same components, the tool offers a new version with only the patch number increased, for example `1.0.1.0`.
+- Plugin packages and assemblies are updated with metadata only by default, such as the managed identity link. Their `.nupkg` or `.dll` is included only when you ask for it.
+- Uninstalling the experimental solution removes its layer, and the component returns to the values of the owning solution.
+
+Try it in a test environment first. See [the experimental deployment notes](https://github.com/Shko-Online/ManagedIdentityWizardPPTB/blob/main/docs/experimental-managed-solution-deployment.md) for the solution format and the platform rules that apply.
+
 ### Managed identity settings
 
 The application exposes the subject settings required to calculate the correct managed identity subject identifier. These settings can be opened from the flyout action menu.
@@ -156,7 +169,7 @@ Try it now on chromatic [here](https://main--6a93f76508b0a59a5fc109cf.chromatic.
 
 ## AI Assistance
 
-Parts of this tool were generated with GitHub Copilot and reviewed, tested, and maintained by the contributors listed in package.json. If you find anything wrong with our solution that our quality review process might have missed please feel free to inform us, we will promptly take action.
+Parts of this tool were generated with GitHub Copilot and Claude Code and reviewed, tested, and maintained by the contributors listed in package.json. If you find anything wrong with our solution that our quality review process might have missed please feel free to inform us, we will promptly take action.
 
 ## License
 

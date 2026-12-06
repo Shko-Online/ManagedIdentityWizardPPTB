@@ -15,6 +15,7 @@
  */
 
 import type { ManagedIdentityInput, ManagedIdentityRecord } from "../../services/pluginPackageService";
+import type { SaveOptions } from "./ExperimentalSolutionDialog";
 
 export interface ManagedIdentityEditorDialogProps {
   /** Omitted opens the dialog in create mode. */
@@ -24,8 +25,14 @@ export interface ManagedIdentityEditorDialogProps {
   isSaving: boolean;
   /** Failure from the last save attempt, shown inside the dialog. */
   saveError: string | null;
-  onCreate: (input: ManagedIdentityInput) => void;
+  /** Shows the switch that routes the save through an experimental managed solution. */
+  experimentalAvailable?: boolean;
+  /** Starts with the switch on, for example when the picker already had it on. */
+  experimentalDefault?: boolean;
+  /** Explains why the experimental deployment is not offered, when the feature is on. */
+  experimentalUnavailableReason?: string;
+  onCreate: (input: ManagedIdentityInput, options: SaveOptions) => void;
   /** Only the fields the user actually changed. */
-  onUpdate: (changes: Partial<ManagedIdentityInput>) => void;
+  onUpdate: (changes: Partial<ManagedIdentityInput>, options: SaveOptions) => void;
   onClose: () => void;
 }

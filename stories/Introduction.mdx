@@ -34,6 +34,12 @@ Inspection reports the signer and the managed identity subject identifier calcul
 
 For complete workflows, open the [connected](?path=/story/app--connected), [package inspection](?path=/story/app--inspected-package), [assembly inspection](?path=/story/app--inspected-assembly), and [offline inspection](?path=/story/app--disconnected) stories.
 
+## Experimental: Managed Solution Deployment
+
+Environments that block unmanaged customizations reject direct updates. Turn on **Experimental: managed solution deployment** in the inspector actions menu to apply changes to managed plugin packages, assemblies, and managed identities by importing a small managed solution. It is named after the owning solution with an `Experimental` suffix and contains only the changed components. When the same solution already exists, the tool imports a new patch version.
+
+Read the [experimental deployment guide](?path=/docs/experimental-managed-solution-deployment--docs) or open the [full workflow story](?path=/story/app--experimental-managed-identity-update).
+
 ## Credits
 
 1. [Power Platform ToolBox v1.2.5](https://github.com/PowerPlatformToolBox/desktop-app/releases/latest), the host platform for this tool, is licensed under [GPL-3.0](https://github.com/PowerPlatformToolBox/desktop-app/blob/main/LICENSE).

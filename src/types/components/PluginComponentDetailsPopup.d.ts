@@ -56,6 +56,8 @@ export interface PluginComponentDetailsPopupProps {
   onViewCertificate: () => void;
   onViewManagedIdentity: () => void;
   onManageAssociation?: () => void;
+  /** Offers experimental managed solution deployment for a managed component, which also unlocks locked ones. */
+  experimentalAvailable?: boolean;
   onOpenSettings: () => void;
   onClose: () => void;
 }

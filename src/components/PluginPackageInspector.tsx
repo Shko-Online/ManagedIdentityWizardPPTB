@@ -17,6 +17,7 @@
 import {
   Add24Regular,
   ArrowSync24Regular,
+  Beaker24Regular,
   Dismiss24Regular,
   FolderOpen24Regular,
   Info24Regular,
@@ -32,6 +33,7 @@ import {
   Menu,
   MenuButton,
   MenuItem,
+  MenuItemCheckbox,
   MenuList,
   MenuPopover,
   MenuTrigger,
@@ -78,6 +80,9 @@ import {
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Buffer } from "buffer";
 import { CertificateDetailsPopup } from "./CertificateDetailsPopup";
+import type { ExperimentalDeploymentRequest } from "../services/experimentalSolutionService";
+import { ExperimentalSolutionDialog } from "./ExperimentalSolutionDialog";
+import type { SaveOptions } from "../types/components/ExperimentalSolutionDialog";
 import { ConnectionContext } from "../context/ConnectionContext";
 import DataverseAPIContext from "../context/DataverseAPIContext";
 import EllipsisText from "./EllipsisText";
@@ -125,6 +130,8 @@ type AssemblySortKey =
 
 type PluginPackageInspectorProps = {
   onInspectionRequested?: (componentName: string | null, componentType: "package" | "assembly" | "local") => void;
+  /** How often experimental solution imports are polled; stories shorten it. */
+  experimentalPollIntervalMs?: number;
 };
 
 type IdentityAssociationTarget = {
@@ -132,9 +139,14 @@ type IdentityAssociationTarget = {
   componentType: InspectedComponentType;
   id: string;
   name: string;
+  isManaged: boolean;
   isCustomizable: boolean;
   managedIdentityId: string | null;
 };
+
+/** Tool setting that opts into the experimental managed solution deployment. */
+export const EXPERIMENTAL_SETTING_KEY = "experimental.managedSolutionDeployment";
+const EXPERIMENTAL_MENU_VALUE = "managedSolutionDeployment";
 
 const managedIdentityFieldLabels: Record<keyof ManagedIdentityInput, string> = {
   name: "name",
@@ -186,6 +198,7 @@ function getManagedIdentitySortValue(record: {
 
 export const PluginPackageInspector: React.FC<PluginPackageInspectorProps> = ({
   onInspectionRequested,
+  experimentalPollIntervalMs,
 }) => {
   const styles = useStyles();
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -211,6 +224,14 @@ export const PluginPackageInspector: React.FC<PluginPackageInspectorProps> = ({
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [associationTarget, setAssociationTarget] =
     useState<IdentityAssociationTarget | null>(null);
+  /** The component a managed identity created from the picker is associated with. */
+  const [createForTarget, setCreateForTarget] =
+    useState<IdentityAssociationTarget | null>(null);
+  const [isExperimentalEnabled, setIsExperimentalEnabled] = useState(false);
+  /** Carries the picker's experimental switch over to the editor that creates the identity. */
+  const [createExperimentalDefault, setCreateExperimentalDefault] = useState(false);
+  const [experimentalRequest, setExperimentalRequest] =
+    useState<ExperimentalDeploymentRequest | null>(null);
   const [isSavingIdentity, setIsSavingIdentity] = useState(false);
   const [identitySaveError, setIdentitySaveError] = useState<string | null>(null);
   const [associationError, setAssociationError] = useState<string | null>(null);
@@ -268,6 +289,45 @@ export const PluginPackageInspector: React.FC<PluginPackageInspectorProps> = ({
   ]
     .filter(Boolean)
     .join(" and ");
+
+  useEffect(() => {
+    if (!toolboxAPI) {
+      return;
+    }
+
+    let isCurrent = true;
+    toolboxAPI.settings
+      .get(EXPERIMENTAL_SETTING_KEY)
+      .then((value) => {
+        if (isCurrent) {
+          setIsExperimentalEnabled(value === true);
+        }
+      })
+      .catch(() => undefined);
+
+    return () => {
+      isCurrent = false;
+    };
+  }, [toolboxAPI]);
+
+  const toggleExperimental = useCallback(
+    async (enabled: boolean) => {
+      setIsExperimentalEnabled(enabled);
+      addLog(
+        enabled
+          ? "Experimental managed solution deployment is on. Dialogs that save changes now offer to deploy them as a managed solution."
+          : "Experimental managed solution deployment is off.",
+        enabled ? "warning" : "info",
+      );
+
+      try {
+        await toolboxAPI?.settings.set(EXPERIMENTAL_SETTING_KEY, enabled);
+      } catch (settingsError) {
+        addLog(`Unable to save the experimental setting: ${(settingsError as Error).message}`, "warning");
+      }
+    },
+    [toolboxAPI, addLog],
+  );
 
   const loadSolutions = useCallback(async () => {
     if (!connection || !dataverseAPI) {
@@ -802,31 +862,64 @@ export const PluginPackageInspector: React.FC<PluginPackageInspectorProps> = ({
   }, [dataverseAPI]);
 
   const createIdentity = useCallback(
-    async (input: ManagedIdentityInput) => {
+    async (input: ManagedIdentityInput, options?: SaveOptions) => {
       if (!dataverseAPI) {
+        return;
+      }
+
+      const identityLabel = input.name.trim() || UNNAMED_MANAGED_IDENTITY;
+      const target = createForTarget;
+
+      if (options?.experimental && target) {
+        const managedIdentityId = crypto.randomUUID();
+        setExperimentalRequest({
+          title: `Create ${identityLabel} for ${target.name}`,
+          hostComponent: {
+            kind: target.entityLogicalName,
+            id: target.id,
+            name: target.name,
+            isManaged: target.isManaged,
+            isCustomizable: target.isCustomizable,
+          },
+          artifacts: [
+            {
+              kind: "managedidentity",
+              id: managedIdentityId,
+              name: identityLabel,
+              isNew: true,
+              identityChanges: input,
+            },
+            {
+              kind: target.entityLogicalName,
+              id: target.id,
+              name: target.name,
+              managedIdentityId,
+              managedIdentityName: identityLabel,
+            },
+          ],
+        });
         return;
       }
 
       setIsSavingIdentity(true);
       setIdentitySaveError(null);
-      const identityLabel = input.name.trim() || UNNAMED_MANAGED_IDENTITY;
 
       try {
         const createdId = await createManagedIdentity(dataverseAPI, input);
         addLog(`Created managed identity ${identityLabel}.`, "success");
 
-        if (associationTarget) {
+        if (target) {
           await setComponentManagedIdentity(
             dataverseAPI,
-            associationTarget.entityLogicalName,
-            associationTarget.id,
+            target.entityLogicalName,
+            target.id,
             createdId,
           );
           addLog(
-            `Associated ${identityLabel} with ${associationTarget.name}.`,
+            `Associated ${identityLabel} with ${target.name}.`,
             "success",
           );
-          setAssociationTarget(null);
+          setCreateForTarget(null);
         }
 
         setIsEditorOpen(false);
@@ -840,12 +933,33 @@ export const PluginPackageInspector: React.FC<PluginPackageInspectorProps> = ({
         setIsSavingIdentity(false);
       }
     },
-    [dataverseAPI, associationTarget, reloadRecords, addLog],
+    [dataverseAPI, createForTarget, reloadRecords, addLog],
   );
 
   const updateIdentity = useCallback(
-    async (changes: Partial<ManagedIdentityInput>) => {
-      if (!dataverseAPI || !editedIdentity) {
+    async (
+      identity: ManagedIdentityRecord,
+      changes: Partial<ManagedIdentityInput>,
+      options?: SaveOptions,
+    ) => {
+      if (!dataverseAPI) {
+        return;
+      }
+
+      if (options?.experimental) {
+        setExperimentalRequest({
+          title: `Update managed identity ${identity.name}`,
+          hostComponent: {
+            kind: "managedidentity",
+            id: identity.id,
+            name: identity.name,
+            isManaged: identity.isManaged,
+            isCustomizable: identity.isCustomizable,
+          },
+          artifacts: [
+            { kind: "managedidentity", id: identity.id, name: identity.name, identityChanges: changes },
+          ],
+        });
         return;
       }
 
@@ -853,35 +967,64 @@ export const PluginPackageInspector: React.FC<PluginPackageInspectorProps> = ({
       setIdentitySaveError(null);
 
       try {
-        await updateManagedIdentity(dataverseAPI, editedIdentity.id, changes);
+        await updateManagedIdentity(dataverseAPI, identity.id, changes);
         const changedLabels = Object.keys(changes)
           .map((field) => managedIdentityFieldLabels[field as keyof ManagedIdentityInput])
           .join(", ");
         addLog(
-          `Updated ${changedLabels} on managed identity ${editedIdentity.name}.`,
+          `Updated ${changedLabels} on managed identity ${identity.name}.`,
           "success",
         );
         setIsEditorOpen(false);
         setEditedIdentity(null);
+        setDetailsIdentity(null);
         await reloadRecords();
       } catch (saveError) {
-        const message = `Unable to save managed identity ${editedIdentity.name}: ${(saveError as Error).message}`;
+        const message = `Unable to save managed identity ${identity.name}: ${(saveError as Error).message}`;
         setIdentitySaveError(message);
+        setDetailsError(message);
         addLog(message, "error");
       } finally {
         setIsSavingIdentity(false);
       }
     },
-    [dataverseAPI, editedIdentity, reloadRecords, addLog],
+    [dataverseAPI, reloadRecords, addLog],
   );
 
   const applyAssociation = useCallback(
-    async (managedIdentityId: string | null) => {
+    async (managedIdentityId: string | null, options?: SaveOptions) => {
       if (!dataverseAPI || !associationTarget) {
         return;
       }
 
       const target = associationTarget;
+
+      if (options?.experimental) {
+        const identityName = identities.find((identity) => identity.id === managedIdentityId)?.name;
+        setExperimentalRequest({
+          title: managedIdentityId
+            ? `Associate ${identityName ?? "managed identity"} with ${target.name}`
+            : `Remove the managed identity from ${target.name}`,
+          hostComponent: {
+            kind: target.entityLogicalName,
+            id: target.id,
+            name: target.name,
+            isManaged: target.isManaged,
+            isCustomizable: target.isCustomizable,
+          },
+          artifacts: [
+            {
+              kind: target.entityLogicalName,
+              id: target.id,
+              name: target.name,
+              managedIdentityId,
+              managedIdentityName: identityName,
+            },
+          ],
+        });
+        return;
+      }
+
       setIsSavingIdentity(true);
       setAssociationError(null);
 
@@ -921,6 +1064,7 @@ export const PluginPackageInspector: React.FC<PluginPackageInspectorProps> = ({
       componentType: "package",
       id: packageRecord.id,
       name: packageRecord.name,
+      isManaged: packageRecord.isManaged,
       isCustomizable: packageRecord.isCustomizable,
       managedIdentityId: packageRecord.managedIdentityId,
     });
@@ -936,6 +1080,7 @@ export const PluginPackageInspector: React.FC<PluginPackageInspectorProps> = ({
       componentType: "assembly",
       id: assemblyRecord.id,
       name: assemblyRecord.name,
+      isManaged: assemblyRecord.isManaged,
       isCustomizable: assemblyRecord.isCustomizable,
       managedIdentityId: assemblyRecord.managedIdentityId,
     });
@@ -1176,7 +1321,15 @@ export const PluginPackageInspector: React.FC<PluginPackageInspectorProps> = ({
             )}
           </div>
           {connection && (
-            <Menu mountNode={menuMountNode}>
+            <Menu
+              mountNode={menuMountNode}
+              checkedValues={{ experimental: isExperimentalEnabled ? [EXPERIMENTAL_MENU_VALUE] : [] }}
+              onCheckedValueChange={(_event, data) => {
+                if (data.name === "experimental") {
+                  void toggleExperimental(data.checkedItems.includes(EXPERIMENTAL_MENU_VALUE));
+                }
+              }}
+            >
               <MenuTrigger disableButtonEnhancement>
                 <MenuButton
                   appearance="secondary"
@@ -1218,6 +1371,13 @@ export const PluginPackageInspector: React.FC<PluginPackageInspectorProps> = ({
                   >
                     Managed identity settings
                   </MenuItem>
+                  <MenuItemCheckbox
+                    icon={<Beaker24Regular />}
+                    name="experimental"
+                    value={EXPERIMENTAL_MENU_VALUE}
+                  >
+                    Experimental: managed solution deployment
+                  </MenuItemCheckbox>
                 </MenuList>
               </MenuPopover>
             </Menu>
@@ -1532,7 +1692,12 @@ export const PluginPackageInspector: React.FC<PluginPackageInspectorProps> = ({
             setDetailsIdentity(detailsComponent.managedIdentity);
           }}
           onManageAssociation={() => {
-            if (!detailsComponent.entityLogicalName || !detailsComponent.id || inspection?.signatureStatus !== "signed" || !detailsComponent.isCustomizable) {
+            if (
+              !detailsComponent.entityLogicalName ||
+              !detailsComponent.id ||
+              inspection?.signatureStatus !== "signed" ||
+              (!detailsComponent.isCustomizable && !(isExperimentalEnabled && detailsComponent.isManaged))
+            ) {
               return;
             }
 
@@ -1542,10 +1707,12 @@ export const PluginPackageInspector: React.FC<PluginPackageInspectorProps> = ({
               componentType: detailsComponent.componentType,
               id: detailsComponent.id,
               name: detailsComponent.name,
+              isManaged: detailsComponent.isManaged,
               isCustomizable: detailsComponent.isCustomizable,
               managedIdentityId: detailsComponent.managedIdentity?.id ?? null,
             });
           }}
+          experimentalAvailable={isExperimentalEnabled && detailsComponent.isManaged}
           onOpenSettings={() => {
             setDetailsComponent(null);
             setDetailsError(null);
@@ -1576,14 +1743,14 @@ export const PluginPackageInspector: React.FC<PluginPackageInspectorProps> = ({
           tenantId={tenantId}
           environmentId={environmentId}
           copyError={detailsError}
+          experimentalAvailable={isExperimentalEnabled && detailsIdentity.isManaged}
           onCopy={copyFromDetails}
-          onUpdate={(changes) => {
-            setEditedIdentity(detailsIdentity);
-            setIdentitySaveError(null);
-            void updateIdentity(changes);
+          onUpdate={(changes, options) => {
+            setDetailsError(null);
+            void updateIdentity(detailsIdentity, changes, options);
           }}
           onManageAssociation={(component) => {
-            if (component.isCustomizable === false) {
+            if (component.isCustomizable === false && !(isExperimentalEnabled && component.isManaged)) {
               return;
             }
             if ("uniqueName" in component) {
@@ -1609,11 +1776,14 @@ export const PluginPackageInspector: React.FC<PluginPackageInspectorProps> = ({
           tenantId={tenantId}
           isSaving={isSavingIdentity}
           saveError={associationError}
+          experimentalAvailable={isExperimentalEnabled && associationTarget.isManaged}
           onApply={applyAssociation}
-          onCreateNew={() => {
+          onCreateNew={(options) => {
             if (inspection?.signatureStatus !== "signed") {
               return;
             }
+            setCreateForTarget(associationTarget);
+            setCreateExperimentalDefault(options.experimental);
             setAssociationTarget(null);
             setAssociationError(null);
             setEditedIdentity(null);
@@ -1625,20 +1795,56 @@ export const PluginPackageInspector: React.FC<PluginPackageInspectorProps> = ({
             setAssociationError(null);
           }}
         />
-      )}      {isEditorOpen && (
+      )}
+      {isEditorOpen && (
         <ManagedIdentityEditorDialog
           managedIdentity={editedIdentity ?? undefined}
           defaultTenantId={tenantId}
           environmentId={environmentId}
           isSaving={isSavingIdentity}
           saveError={identitySaveError}
+          experimentalAvailable={
+            isExperimentalEnabled &&
+            (editedIdentity ? editedIdentity.isManaged : createForTarget?.isManaged === true)
+          }
+          experimentalDefault={createExperimentalDefault}
+          experimentalUnavailableReason={
+            isExperimentalEnabled && !editedIdentity && !createForTarget
+              ? "To deploy a new managed identity as a managed solution, create it from the managed identity dialog of the managed plugin package or assembly that uses it, so the tool knows which solution and publisher to use."
+              : undefined
+          }
           onCreate={createIdentity}
-          onUpdate={updateIdentity}
+          onUpdate={(changes, options) => {
+            if (editedIdentity) {
+              void updateIdentity(editedIdentity, changes, options);
+            }
+          }}
           onClose={() => {
             setIsEditorOpen(false);
             setEditedIdentity(null);
             setIdentitySaveError(null);
+            setCreateForTarget(null);
+            setCreateExperimentalDefault(false);
           }}
+        />
+      )}
+      {experimentalRequest && (
+        <ExperimentalSolutionDialog
+          request={experimentalRequest}
+          pollIntervalMs={experimentalPollIntervalMs}
+          onImported={() => {
+            setIsEditorOpen(false);
+            setEditedIdentity(null);
+            setCreateForTarget(null);
+            setCreateExperimentalDefault(false);
+            setAssociationTarget(null);
+            setDetailsIdentity(null);
+            setDetailsComponent(null);
+            void reloadRecords().catch((reloadError: Error) =>
+              addLog(`Unable to reload the records after the import: ${reloadError.message}`, "warning"),
+            );
+          }}
+          onClose={() => setExperimentalRequest(null)}
         />
       )}
     </Card>

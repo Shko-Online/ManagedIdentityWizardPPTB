@@ -49,6 +49,7 @@ import {
 import type { ManagedIdentityInput } from "../services/pluginPackageService";
 import type { ManagedIdentityDetailsPopupProps } from "../types/components/ManagedIdentityDetailsPopup";
 import EllipsisText from "./EllipsisText";
+import { ExperimentalDeploySwitch } from "./ExperimentalDeploySwitch";
 import { SolutionLayers } from "./SolutionLayers";
 import useManagedIdentityDetailsStyles from "../styles/ManagedIdentityDetailsPopup";
 
@@ -69,6 +70,7 @@ export function ManagedIdentityDetailsPopup({
   tenantId,
   environmentId,
   copyError,
+  experimentalAvailable = false,
   onCopy,
   onUpdate,
   onManageAssociation,
@@ -109,7 +111,11 @@ export function ManagedIdentityDetailsPopup({
     setIsEditing(false);
   }, [managedIdentity]);
 
-  const canEdit = managedIdentity.isCustomizable !== false;
+  const isLocked = managedIdentity.isCustomizable === false;
+  const [isExperimental, setIsExperimental] = useState(experimentalAvailable && isLocked);
+  // A managed solution from the owning publisher may still change a locked component.
+  const canEdit = !isLocked || experimentalAvailable;
+  const canSave = !isLocked || isExperimental;
   const changes: Partial<ManagedIdentityInput> = {};
   const original = {
     name: managedIdentity.name,
@@ -171,7 +177,7 @@ export function ManagedIdentityDetailsPopup({
 
   const saveChanges = () => {
     if (onUpdate) {
-      onUpdate(changes);
+      onUpdate(changes, { experimental: isExperimental });
     }
   };
 
@@ -373,12 +379,17 @@ export function ManagedIdentityDetailsPopup({
           )}
         </div>
         {isEditing && (
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", paddingTop: "12px" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: "8px", paddingTop: "12px" }}>
+            {experimentalAvailable && (
+              <div style={{ marginRight: "auto" }}>
+                <ExperimentalDeploySwitch checked={isExperimental} onChange={setIsExperimental} />
+              </div>
+            )}
             <Button appearance="secondary" onClick={() => setIsEditing(false)}>
               Cancel
             </Button>
-            <Button appearance="primary" disabled={Object.keys(changes).length === 0 || !canEdit} onClick={saveChanges}>
-              Save changes
+            <Button appearance="primary" disabled={Object.keys(changes).length === 0 || !canSave} onClick={saveChanges}>
+              {isExperimental ? "Review managed solution" : "Save changes"}
             </Button>
           </div>
         )}

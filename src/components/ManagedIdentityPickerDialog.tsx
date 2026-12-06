@@ -42,6 +42,7 @@ import {
   hasTenantMismatch,
 } from "../services/pluginPackageInspector";
 import EllipsisText from "./EllipsisText";
+import { ExperimentalDeploySwitch } from "./ExperimentalDeploySwitch";
 import type { ManagedIdentityPickerDialogProps } from "../types/components/ManagedIdentityPickerDialog";
 import MenuRootContext from "../context/MenuRootContext";
 import { createPortal } from "react-dom";
@@ -66,6 +67,7 @@ export function ManagedIdentityPickerDialog({
   tenantId,
   isSaving,
   saveError,
+  experimentalAvailable = false,
   onApply,
   onCreateNew,
   onClose,
@@ -77,6 +79,9 @@ export function ManagedIdentityPickerDialog({
   const [sortKey, setSortKey] = useState<ManagedIdentityPickerSortKey>("name");
   const [sortDescending, setSortDescending] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
+  const [isExperimental, setIsExperimental] = useState(experimentalAvailable && !componentIsCustomizable);
+  // A managed solution from the owning publisher may still change a locked component.
+  const canChange = (componentIsCustomizable || isExperimental) && isSigned;
   const pageSize = 10;
 
   useEffect(() => {
@@ -200,10 +205,11 @@ export function ManagedIdentityPickerDialog({
               </MessageBarBody>
             </MessageBar>
           )}
-          {!componentIsCustomizable && (
+          {!componentIsCustomizable && !isExperimental && (
             <MessageBar intent="warning">
               <MessageBarBody>
                 This plugin {componentType} does not allow customizations, so its managed identity cannot be changed here.
+                {experimentalAvailable && " Turn on the experimental managed solution deployment to change it through its owning publisher."}
               </MessageBarBody>
             </MessageBar>
           )}
@@ -293,15 +299,15 @@ export function ManagedIdentityPickerDialog({
                 <TableRow
                   key={identity.id}
                   className={styles.selectableRow}
-                  tabIndex={componentIsCustomizable && isSigned ? 0 : -1}
+                  tabIndex={canChange ? 0 : -1}
                   onClick={() => {
-                    if (!componentIsCustomizable || !isSigned) {
+                    if (!canChange) {
                       return;
                     }
                     setPendingId(identity.id === pendingId ? "" : identity.id);
                   }}
                   onKeyDown={(event) => {
-                    if (!componentIsCustomizable || !isSigned) {
+                    if (!canChange) {
                       return;
                     }
                     if (event.key === "Enter" || event.key === " ") {
@@ -315,10 +321,10 @@ export function ManagedIdentityPickerDialog({
                       type="checkbox"
                       aria-label={`Select ${identity.name}`}
                       checked={pendingId === identity.id}
-                      disabled={!componentIsCustomizable || !isSigned}
+                      disabled={!canChange}
                       onClick={(event) => event.stopPropagation()}
                       onChange={() => {
-                        if (!componentIsCustomizable || !isSigned) {
+                        if (!canChange) {
                           return;
                         }
                         setPendingId(pendingId === identity.id ? "" : identity.id);
@@ -376,11 +382,18 @@ export function ManagedIdentityPickerDialog({
             </Button>
           </div>
           <div className={styles.footerActions}>
+            {experimentalAvailable && (
+              <ExperimentalDeploySwitch
+                checked={isExperimental}
+                disabled={isSaving || !isSigned}
+                onChange={setIsExperimental}
+              />
+            )}
             <Button appearance="secondary" onClick={onClose} disabled={isSaving}>Cancel</Button>
             <Button
               appearance="primary"
-              disabled={!componentIsCustomizable || !isSigned || !hasChanged || isSaving}
-              onClick={() => onApply(pendingId || null)}
+              disabled={!canChange || !hasChanged || isSaving}
+              onClick={() => onApply(pendingId || null, { experimental: isExperimental })}
             >
               {pendingIdentity
                 ? `Associate ${pendingIdentity.name}`
@@ -390,8 +403,8 @@ export function ManagedIdentityPickerDialog({
           <Button
             appearance="subtle"
             icon={<Add24Regular />}
-            onClick={onCreateNew}
-            disabled={!componentIsCustomizable || !isSigned || isSaving}
+            onClick={() => onCreateNew({ experimental: isExperimental })}
+            disabled={!canChange || isSaving}
           >
             New managed identity
           </Button>

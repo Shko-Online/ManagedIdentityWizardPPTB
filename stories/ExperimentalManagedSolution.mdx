@@ -1,0 +1,56 @@
+import { Canvas, Meta } from '@storybook/addon-docs/blocks';
+import * as ExperimentalStories from './ExperimentalManagedSolution.stories';
+
+<Meta of={ExperimentalStories} />
+
+# Experimental: managed solution deployment
+
+Environments that block unmanaged customizations reject direct updates of plugin packages, plugin assemblies, and managed identities. With this experimental feature, the wizard applies these changes by importing a small managed solution instead.
+
+Turn it on with **Experimental: managed solution deployment** in the inspector actions menu (`...`). Dialogs that save changes to a **managed** component then show the **Deploy as managed solution (experimental)** switch. Components that do not allow customizations start with the switch on, because a managed solution is the only way to change them. Saving opens the review below instead of writing to Dataverse.
+
+The [full workflow story](?path=/story/app--experimental-managed-identity-update) shows the whole flow, from the menu to the reloaded record.
+
+## A new managed solution
+
+The solution is named after the managed solution that owns the component, with an `Experimental` suffix, and uses the owning publisher by default. It contains only the changed components, and the first import is version `1.0.0.0`.
+
+<Canvas of={ExperimentalStories.NewSolution} />
+
+## A new version of the same solution
+
+When the experimental solution already exists with exactly the same components, only the patch number goes up.
+
+<Canvas of={ExperimentalStories.NewVersion} />
+
+## Name conflicts
+
+A solution with the same name but other components, another publisher, or an unmanaged one cannot be reused. Choose another unique name; the environment is checked again as you type.
+
+<Canvas of={ExperimentalStories.Conflict} />
+
+## Choosing or creating a publisher
+
+Any publisher in the environment can own the experimental solution, or you can define a new one, which the import creates. Microsoft publishers are not offered, because Dataverse only imports their solutions when Microsoft signed them. When the publisher differs from the owning publisher, the wizard explains what that means for the layers.
+
+<Canvas of={ExperimentalStories.MicrosoftPublisher} />
+
+## Plugin packages and assemblies: metadata only
+
+Changing the managed identity of a plugin package or assembly ships only its metadata by default. The registered plugin code stays as it is. Include the `.nupkg` or `.dll` only when you also want to deploy the code.
+
+<Canvas of={ExperimentalStories.PluginPackageMetadataOnly} />
+
+## When the import fails
+
+Dataverse rolls a failed import back completely. The errors from the import job are listed, and **Back** returns to the review.
+
+<Canvas of={ExperimentalStories.ImportFailure} />
+
+## Good to know
+
+- Only managed components are supported, and the change becomes a layer on top of the owning solution.
+- Uninstalling the experimental solution removes its layer and restores the owning solution's values.
+- An unmanaged (Active) layer on top of the component still wins for the values it changes, unless you choose **Overwrite unmanaged customizations**.
+- Managed identities with credential source 3 can only be shipped by Microsoft solutions.
+- Try it in a test environment first.

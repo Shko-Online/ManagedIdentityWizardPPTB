@@ -15,6 +15,11 @@
  */
 
 import { DataverseAPIMock } from '@shko.online/pptb-mock';
+import { TextWriter, Uint8ArrayReader, ZipReader } from '@zip.js/zip.js';
+import {
+  EXPERIMENTAL_COMPONENT_DEFINITIONS_QUERY,
+  PUBLISHERS_QUERY,
+} from '../../src/services/experimentalSolutionService';
 import managedIdentitiesFixture from './fixtures/managedidentities.json';
 import pluginAssembliesFixture from './fixtures/pluginassemblies.json';
 import pluginAssembliesStandaloneFixture from './fixtures/pluginassemblies-standalone.json';
@@ -97,7 +102,8 @@ const buildMatrixRecords = () => {
   ] as const;
 
   const buildIdentity = (suffix: string, customizable: boolean) => {
-    const id = crypto.randomUUID();
+    // Stable ids, so stories can seed experimental solutions that contain these identities.
+    const id = `00000000-0000-4000-8000-${String(identities.length + 1).padStart(12, '0')}`;
     const identity = {
       managedidentityid: id,
       name: `Mock Identity ${suffix}`,
@@ -173,6 +179,109 @@ const buildMatrixRecords = () => {
   return { identities, packages, assemblies };
 };
 
+/** Managed, locked identity of the managed signed package; the experimental stories change it. */
+export const MANAGED_IDENTITY_ID = '00000000-0000-4000-8000-000000000001';
+export const MANAGED_IDENTITY_NAME = 'Mock Identity mock_Package_signed_managed_customizable';
+export const MANAGED_PACKAGE_ID = 'mock-package-0';
+
+/** An experimental solution that already exists in the mocked environment. */
+export type ExperimentalSolutionFixture = {
+  uniqueName: string;
+  version: string;
+  publisherUniqueName: string;
+  componentIds: string[];
+};
+
+export type DataverseMockOptions = {
+  experimentalSolutions?: ExperimentalSolutionFixture[];
+  /** Makes every experimental import fail with this error text. */
+  importError?: string;
+  /** Publisher of the managed solution that owns the managed mock components. */
+  hostPublisher?: 'shko' | 'microsoft';
+};
+
+const SHKO_PUBLISHER = {
+  publisherid: '4a268eca-94d9-f011-8543-6045bde046de',
+  uniquename: 'ShkoOnline',
+  friendlyname: 'Shko Online',
+  description: 'Shko Online',
+  customizationprefix: 'shko',
+  customizationoptionvalueprefix: 34249,
+};
+
+const MOCK_PUBLISHERS = [
+  SHKO_PUBLISHER,
+  {
+    publisherid: '0a069a5a-46b0-44c0-9047-a1212af50e84',
+    uniquename: 'AlbanianXrm',
+    friendlyname: 'AlbanianXrm',
+    description: 'AlbanianXrm',
+    customizationprefix: 'albx',
+    customizationoptionvalueprefix: 38575,
+  },
+  {
+    publisherid: '46da4a6d-a7a2-4c6d-8324-84c3f0605296',
+    uniquename: 'microsoftdynamics',
+    friendlyname: 'Dynamics 365',
+    description: 'Dynamics 365',
+    customizationprefix: 'msdyn',
+    customizationoptionvalueprefix: 19235,
+  },
+];
+
+const HOST_SOLUTIONS = {
+  shko: {
+    solutionid: '8d6f1c2a-3b4e-4f50-9a61-7b8c9d0e1f20',
+    uniquename: 'shko_PluginsCore',
+    friendlyname: 'Shko Online Plugins Core',
+    version: '1.4.0.0',
+    ismanaged: true,
+    publisherid: SHKO_PUBLISHER,
+  },
+  microsoft: {
+    solutionid: '9e7a2d3b-4c5f-4061-8b72-8c9d0e1f2a31',
+    uniquename: 'msdyn_PluginsCore',
+    friendlyname: 'Dynamics 365 Plugins Core',
+    version: '9.2.0.1',
+    ismanaged: true,
+    publisherid: MOCK_PUBLISHERS[2],
+  },
+};
+
+function fromBase64(value: string): Uint8Array {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+
+  return bytes;
+}
+
+/** Reads the text entries of an imported solution zip, keyed by path. */
+async function readSolutionEntries(content: unknown): Promise<Map<string, string>> {
+  const bytes = typeof content === 'string'
+    ? fromBase64(content)
+    : new Uint8Array(content as ArrayBuffer);
+  const reader = new ZipReader(new Uint8ArrayReader(bytes), { useWebWorkers: false });
+  const entries = new Map<string, string>();
+
+  for (const entry of await reader.getEntries()) {
+    if (!entry.directory && entry.filename.endsWith('.xml')) {
+      entries.set(entry.filename, await entry.getData!(new TextWriter()));
+    }
+  }
+
+  await reader.close();
+  return entries;
+}
+
+const elementText = (parent: Element, name: string) =>
+  parent.getElementsByTagName(name)[0]?.textContent?.trim() ?? null;
+
+const unbrace = (value: string | null) => value?.replace(/[{}]/g, '') ?? null;
+
 /** Signed package used by the inspection story. */
 export const SIGNED_PACKAGE_ID = 'db35d1e3-cda3-f111-b8db-00224899c4e3';
 export const SIGNED_PACKAGE_NAME = 'albx_ShkoOnline.StorageMI.Plugins';
@@ -214,7 +323,7 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-export function createDataverseAPIMock(): DataverseAPIMock {
+export function createDataverseAPIMock(options: DataverseMockOptions = {}): DataverseAPIMock {
   const api = new DataverseAPIMock();
   const generated = buildMatrixRecords();
 
@@ -342,6 +451,152 @@ export function createDataverseAPIMock(): DataverseAPIMock {
     }
   }
 
+  // Experimental managed solution deployment.
+  const hostSolution = HOST_SOLUTIONS[options.hostPublisher ?? 'shko'];
+  const experimentalSolutions = new Map(
+    (options.experimentalSolutions ?? []).map((solution, index) => [
+      solution.uniqueName.toLowerCase(),
+      { ...solution, id: `5e0c0000-0000-4000-8000-${String(index + 1).padStart(12, '0')}` },
+    ]),
+  );
+  const importJobs = new Map<string, { polls: number }>();
+  const findComponent = (id: string) =>
+    identities.find((identity) => identity.managedidentityid === id) ??
+    packages.find((candidate) => candidate.pluginpackageid === id) ??
+    assemblies.find((candidate) => candidate.pluginassemblyid === id);
+
+  api.queryData.withArgs(EXPERIMENTAL_COMPONENT_DEFINITIONS_QUERY).resolves({
+    value: [
+      { primaryentityname: 'managedidentity', solutioncomponenttype: 10032 },
+      { primaryentityname: 'pluginpackage', solutioncomponenttype: PLUGIN_PACKAGE_COMPONENT_TYPE },
+    ],
+  });
+  api.queryData.withArgs(PUBLISHERS_QUERY).resolves({ value: MOCK_PUBLISHERS });
+
+  const experimentalQueries: Array<[RegExp, (match: RegExpExecArray) => Record<string, unknown>[]]> = [
+    [
+      /^solutioncomponents\?\$select=objectid&\$filter=objectid eq (\S+) and componenttype eq \d+&\$expand=solutionid/,
+      ([, objectId]) => (findComponent(objectId)?.ismanaged ? [{ objectid: objectId, solutionid: hostSolution }] : []),
+    ],
+    [
+      /^solutions\?\$select=solutionid,uniquename,version,ismanaged&\$filter=uniquename eq '([^']+)'/,
+      ([, uniqueName]) => {
+        const solution = experimentalSolutions.get(uniqueName.replace(/''/g, "'").toLowerCase());
+        return solution
+          ? [{
+              solutionid: solution.id,
+              uniquename: solution.uniqueName,
+              version: solution.version,
+              ismanaged: true,
+              publisherid: { uniquename: solution.publisherUniqueName },
+            }]
+          : [];
+      },
+    ],
+    [
+      /^solutioncomponents\?\$select=objectid,componenttype&\$filter=_solutionid_value eq (\S+)$/,
+      ([, solutionId]) => [...experimentalSolutions.values()]
+        .find((solution) => solution.id === solutionId)
+        ?.componentIds.map((objectid) => ({ objectid, componenttype: 10032 })) ?? [],
+    ],
+    [/^plugintypes\?/, () => []],
+  ];
+
+  /** Applies an imported experimental solution to the mock data, as Dataverse would. */
+  const applySolution = async (content: unknown) => {
+    const entries = await readSolutionEntries(content);
+    const parser = new DOMParser();
+    const manifest = parser.parseFromString(entries.get('solution.xml') ?? '', 'application/xml');
+    const uniqueName = elementText(manifest.documentElement, 'UniqueName') ?? '';
+    const version = elementText(manifest.documentElement, 'Version') ?? '1.0.0.0';
+    const publisher = manifest.getElementsByTagName('Publisher')[0];
+    const componentIds: string[] = [];
+    const customizations = parser.parseFromString(entries.get('customizations.xml') ?? '', 'application/xml');
+
+    for (const element of customizations.getElementsByTagName('managedidentity')) {
+      const id = element.getAttribute('managedidentityid') ?? '';
+      const changes = {
+        name: elementText(element, 'name'),
+        applicationid: unbrace(elementText(element, 'applicationid')),
+        tenantid: unbrace(elementText(element, 'tenantid')),
+        credentialsource: Number(elementText(element, 'credentialsource')),
+        subjectscope: Number(elementText(element, 'subjectscope')),
+        version: Number(elementText(element, 'version')),
+      };
+      const identity = findIdentity(id);
+
+      if (identity) {
+        Object.assign(identity, changes);
+      } else {
+        identities.push({ ...changes, managedidentityid: id, statecode: 0, ismanaged: true, iscustomizable: { Value: true, CanBeChanged: true } });
+      }
+
+      componentIds.push(id);
+    }
+
+    for (const [path, xml] of entries) {
+      if (!path.endsWith('/pluginpackage.xml')) {
+        continue;
+      }
+
+      const element = parser.parseFromString(xml, 'application/xml').documentElement;
+      const packageRecord = packages.find((candidate) => candidate.uniquename === element.getAttribute('uniquename'));
+      const link = element.getElementsByTagName('managedidentityid')[0];
+
+      if (packageRecord && link) {
+        const identityId = link.getElementsByTagName('managedidentityid')[0]?.textContent?.trim() ?? null;
+        packageRecord._managedidentityid_value = identityId;
+        packageRecord.managedidentityid = identityId ? findIdentity(identityId) : null;
+      }
+
+      if (packageRecord) {
+        componentIds.push(String(packageRecord.pluginpackageid));
+      }
+    }
+
+    const existing = experimentalSolutions.get(uniqueName.toLowerCase());
+    experimentalSolutions.set(uniqueName.toLowerCase(), {
+      id: existing?.id ?? crypto.randomUUID(),
+      uniqueName,
+      version,
+      publisherUniqueName: publisher ? elementText(publisher, 'UniqueName') ?? '' : '',
+      componentIds,
+    });
+  };
+
+  api.deploySolution.callsFake(async (content, deployOptions) => {
+    const importJobId = deployOptions?.importJobId ?? crypto.randomUUID();
+    importJobs.set(importJobId, { polls: 0 });
+
+    if (!options.importError) {
+      await applySolution(content);
+    }
+
+    return { ImportJobId: importJobId };
+  });
+  api.getImportJobStatus.callsFake(async (importJobId) => {
+    const job = importJobs.get(importJobId);
+
+    if (!job) {
+      throw new Error(`No import job ${importJobId}.`);
+    }
+
+    job.polls += 1;
+
+    if (job.polls < 2) {
+      return { progress: 45 };
+    }
+
+    const result = options.importError
+      ? `<result result="failure" errorcode="0x80048033" errortext="${options.importError}" />`
+      : '<result result="success" errorcode="0" errortext="" />';
+    return {
+      progress: 100,
+      completedon: '2026-08-30T12:00:05Z',
+      data: `<importexportxml progress="100" processed="true"><solutionManifests><solutionManifest languagecode="1033">${result}</solutionManifest></solutionManifests></importexportxml>`,
+    };
+  });
+
   api.queryData
     .withArgs(SOLUTION_COMPONENT_NAMES_QUERY)
     .resolves(asQueryResult(solutionComponentNamesFixture));
@@ -349,6 +604,14 @@ export function createDataverseAPIMock(): DataverseAPIMock {
   // Layer queries are per component, so they are answered by the default behaviour; sinon still
   // prefers the withArgs stubs above for every other query.
   api.queryData.callsFake(async (odataQuery) => {
+    for (const [pattern, answer] of experimentalQueries) {
+      const queryMatch = pattern.exec(odataQuery);
+
+      if (queryMatch) {
+        return { value: answer(queryMatch) };
+      }
+    }
+
     const match = /msdyn_componentid eq '([^']+)' and msdyn_solutioncomponentname eq '([^']+)'/.exec(
       odataQuery,
     );
@@ -403,6 +666,9 @@ export function createDataverseAPIMock(): DataverseAPIMock {
       case 'RetrieveCurrentOrganization':
         return retrieveCurrentOrganizationFixture as unknown as Record<string, unknown>;
 
+      case 'RetrieveVersion':
+        return { Version: '9.2.26111.159' };
+
       case 'InitializeFileBlocksDownload': {
         const target = parameters.Target as Record<string, unknown> | undefined;
         const packageId = target?.pluginpackageid as string ?? '';
@@ -438,7 +704,26 @@ export function createDataverseAPIMock(): DataverseAPIMock {
   // Assemblies without a captured payload fall through to the service's "no stored content" message.
   api.retrieve.withArgs('pluginassembly').callsFake(async (_entityLogicalName, id) => {
     const fileName = ASSEMBLY_BINARIES[id];
-    return fileName ? { content: toBase64(await loadBinary(fileName)) } : {};
+    const record = assemblies.find((candidate) => candidate.pluginassemblyid === id) ?? {};
+    return fileName ? { ...record, content: toBase64(await loadBinary(fileName)) } : { ...record };
+  });
+  api.retrieve.withArgs('pluginpackage').callsFake(async (_entityLogicalName, id) => {
+    const record = packages.find((candidate) => candidate.pluginpackageid === id);
+
+    if (!record) {
+      throw new Error(`No pluginpackage with id ${id}.`);
+    }
+
+    return { ...record };
+  });
+  api.retrieve.withArgs('managedidentity').callsFake(async (_entityLogicalName, id) => {
+    const record = findIdentity(id);
+
+    if (!record) {
+      throw new Error(`No managed identity with id ${id}.`);
+    }
+
+    return { ...record };
   });
 
   return api;

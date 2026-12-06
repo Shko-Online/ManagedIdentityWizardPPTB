@@ -15,6 +15,7 @@
  */
 
 import type { ManagedIdentityRecord } from "../../services/pluginPackageService";
+import type { SaveOptions } from "./ExperimentalSolutionDialog";
 
 export interface ManagedIdentityPickerDialogProps {
   identities: ManagedIdentityRecord[];
@@ -27,7 +28,10 @@ export interface ManagedIdentityPickerDialogProps {
   isSaving: boolean;
   /** Failure from the last association change, shown inside the dialog. */
   saveError: string | null;
-  onApply: (managedIdentityId: string | null) => void;
-  onCreateNew: () => void;
+  /** Shows the switch that routes the change through an experimental managed solution. */
+  experimentalAvailable?: boolean;
+  onApply: (managedIdentityId: string | null, options: SaveOptions) => void;
+  /** The options carry the switch state over to the editor that creates the identity. */
+  onCreateNew: (options: SaveOptions) => void;
   onClose: () => void;
 }
